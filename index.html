@@ -1,0 +1,141 @@
+<!DOCTYPE html><html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hacker Voice Studio FINAL</title>
+<style>
+body{background:black;color:#00ff88;font-family:Arial;text-align:center}
+h1{text-shadow:0 0 10px #00ff88}
+.container{max-width:600px;margin:auto;padding:20px;border:1px solid #00ff88;box-shadow:0 0 20px #00ff88;border-radius:10px}
+.slider{width:100%}
+button{background:#00ff88;border:none;padding:10px;margin:5px;border-radius:5px;cursor:pointer}
+</style>
+</head>
+<body>
+<h1>◥ HACKER VOICE STUDIO FINAL ◤</h1>
+<div class="container">
+<input type="file" id="file" accept="audio/*"><br>
+<button onclick="startRec()">Start Rec</button>
+<button onclick="stopRec()">Stop Rec</button>
+<button onclick="play()">Play</button>
+<button onclick="download()">Download</button><h3>15+ Controls</h3><div id="sliders"></div>
+</div><script>
+let ctx=new(window.AudioContext||window.webkitAudioContext)();
+let buffer;
+let recorder,chunks=[];
+
+let effects=[
+"volume","speed","pitch","echo","distortion","bass","treble",
+"reverb","gain","delay","feedback","drive","pan","boost","clarity"
+];
+
+let sliders={};
+let box=document.getElementById("sliders");
+
+effects.forEach(e=>{
+ let d=document.createElement("div");
+ d.innerHTML=e+": <input type='range' min='0' max='2' step='0.1' value='1' class='slider' id='"+e+"'>";
+ box.appendChild(d);
+ sliders[e]=document.getElementById(e);
+});
+
+// upload
+file.onchange=e=>{
+ let f=e.target.files[0];
+ let r=new FileReader();
+ r.onload=()=>ctx.decodeAudioData(r.result).then(b=>{buffer=b;alert("Loaded ✔")});
+ r.readAsArrayBuffer(f);
+};
+
+// recording
+async function startRec(){
+ let s=await navigator.mediaDevices.getUserMedia({audio:true});
+ recorder=new MediaRecorder(s);
+ chunks=[];
+ recorder.ondataavailable=e=>chunks.push(e.data);
+ recorder.onstop=()=>{
+  let blob=new Blob(chunks);
+  let r=new FileReader();
+  r.onload=()=>ctx.decodeAudioData(r.result).then(b=>{buffer=b;alert("Recorded ✔")});
+  r.readAsArrayBuffer(blob);
+ };
+ recorder.start();
+}
+
+function stopRec(){recorder.stop();}
+
+function makeDistortion(k){
+ let n=44100,curve=new Float32Array(n);
+ for(let i=0;i<n;i++){let x=i*2/n-1;curve[i]=(1+k)*x/(1+k*Math.abs(x));}
+ return curve;
+}
+
+function play(){
+ if(!buffer)return alert("upload first");
+ let src=ctx.createBufferSource();
+ src.buffer=buffer;
+
+ let gain=ctx.createGain();
+ let delay=ctx.createDelay();
+ let fb=ctx.createGain();
+ let dist=ctx.createWaveShaper();
+ let pan=ctx.createStereoPanner();
+
+ gain.gain.value=sliders.volume.value;
+ src.playbackRate.value=sliders.speed.value;
+
+ delay.delayTime.value=sliders.echo.value/2;
+ fb.gain.value=sliders.feedback.value/2;
+
+ dist.curve=makeDistortion(sliders.distortion.value*50);
+ pan.pan.value=sliders.pan.value-1;
+
+ src.connect(gain);
+ gain.connect(delay);
+ delay.connect(fb);
+ fb.connect(delay);
+ delay.connect(dist);
+ dist.connect(pan);
+ pan.connect(ctx.destination);
+
+ src.start();
+}
+
+// download render
+async function download(){
+ if(!buffer)return alert("no audio");
+ let offline=new OfflineAudioContext(1,buffer.length,44100);
+ let src=offline.createBufferSource();
+ src.buffer=buffer;
+
+ let gain=offline.createGain();
+ gain.gain.value=sliders.volume.value;
+
+ src.connect(gain);
+ gain.connect(offline.destination);
+ src.start();
+
+ let rendered=await offline.startRendering();
+ let wav=toWav(rendered);
+ let a=document.createElement("a");
+ a.href=URL.createObjectURL(wav);
+ a.download="voice.wav";
+ a.click();
+}
+
+function toWav(buffer){
+ let ch=buffer.getChannelData(0);
+ let b=new ArrayBuffer(44+ch.length*2);
+ let v=new DataView(b);
+ function w(o,s){for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i));}
+ w(0,'RIFF');v.setUint32(4,36+ch.length*2,true);w(8,'WAVE');
+ w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);
+ v.setUint16(22,1,true);v.setUint32(24,44100,true);
+ v.setUint32(28,44100*2,true);v.setUint16(32,2,true);
+ v.setUint16(34,16,true);w(36,'data');v.setUint32(40,ch.length*2,true);
+ let o=44;
+ for(let i=0;i<ch.length;i++,o+=2){let s=Math.max(-1,Math.min(1,ch[i]));v.setInt16(o,s<0?s*0x8000:s*0x7fff,true);} 
+ return new Blob([v],{type:'audio/wav'});
+}
+</script></body>
+</html>
